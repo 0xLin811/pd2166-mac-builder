@@ -122,8 +122,11 @@ jobs:
         working-directory: unixnu
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          FTS_FIRMWARE_BIN: ${{ runner.temp }}/dummy_fts_fw.bin
         run: |
           set -euo pipefail
+          # PD2166 does not use FocalTech FT8719; supply a 16-byte zero placeholder for archive-20 link only
+          python3 -c 'import os, pathlib; pathlib.Path(os.environ["FTS_FIRMWARE_BIN"]).write_bytes(bytes(16))'
           ./unixnu build kernel --skip-prelink 2>&1 | tee "$RUNNER_TEMP/pd2166-kernel-build.log"
 
       - name: Build PD2166 Apple-format ADT and package artifacts

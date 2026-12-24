@@ -66,6 +66,7 @@ jobs:
             drivers/NativeEmmc \
             drivers/RamBlock \
             drivers/GopFramebuffer \
+            drivers/FocalTechTouch \
             kits/XnuPrelink
 
       - uses: actions/setup-python@v5
@@ -96,6 +97,7 @@ jobs:
           cp unixnu/feeds.toml device/feeds.toml
           cp unixnu/unixnu.lock device/unixnu.lock
           cp -r unixnu/drivers/MerlinxStubs device/drivers/MerlinxStubs
+          cp -r unixnu/package device/package
           cp -r unixnu/patches/xnu device/patches/xnu
           # Keep minimal non-USB patch series if merlinx USB patches fail or keep full series matched to framework
           cp -r unixnu/dts device/dts-ref || true

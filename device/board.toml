@@ -1,0 +1,100 @@
+schema_version = 2
+
+# Board description of the vivo Y33e (PD2166 / V2166A, MediaTek MT6833).
+# Open-source XNU 8796.141.3 bring-up build (no Apple IPSW on CI, no Mali-G52/FocalTech).
+
+[board]
+name = "pd2166"
+soc = "MT6833"
+soc_source = "mt6768"
+description = "vivo Y33e (PD2166)"
+kit = "pd2166"
+os_profile = "ios-16.7.16-20H392"
+
+[components]
+include = ["ArmCpu", "ArmDTPlatform", "SoftwareAES", "AppleKeyStoreState", "NativeEmmc", "RamBlock", "DarwinBoot", "XnuPrelink", "GopFramebuffer"]
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2025FallFCS/fullrestores/122-77006/1158E502-D76D-4226-AA06-ED5E30CD1111/iPhone10,3,iPhone10,6_16.7.16_20H392_Restore.ipsw"
+product = "iPhone10,6"
+version = "16.7.16"
+build = "20H392"
+device_class = "d221ap"
+chip_id = 0x8015
+board_id = 14
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
+
+[kernel]
+defconfig = "pd2166_defconfig"
+config_fragments = ["soc:configs/mt6768.config"]
+config_overrides = ["device:configs/pd2166-iOS16.7.config"]
+patch_series = ["os:patches/xnu/series", "soc:patches/xnu/series", "device:patches/xnu/series"]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "build-arm-driver.py ArmDTPlatform",
+  "build-arm-driver.py ArmCpu",
+  "build-arm-driver.py NativeAES",
+  "build-arm-driver.py AppleKeyStoreState",
+  "build-arm-driver.py NativeEmmc",
+  "build-native-emmc-bindings.py",
+  "build-arm-driver.py RamBlock",
+  "build-native-aes-bindings.py",
+  "build-libpthread-kernel.py",
+  "build-merlinx-stubs.py",
+  "build-merlinx-platform-power.py",
+  "build-gop-legacy-display.py",
+]
+
+[kernel.prelink]
+tool = "scripts/emit-prelink-merlinx.py"
+kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped"
+slide = "-0x1000000"
+early_security_init = "com.apple.driver.AppleMobileFileIntegrity=0xfffffff005704320"
+roots = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleMobileFileIntegrity",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+  "com.apple.iokit.IOHIDFamily",
+]
+
+[payload]
+volume = "PD2166"
+size_mib = 60
+loader = "firmware"
+title = "PD2166 UniXNU"
+dram_size = "0x100000000"
+panic_screen = true
+timeout = 5
+kernel_args = ["-v", "serial=3", "debug=0x14e", "-no_slto_panic", "validation_disables=0x10", "dk=0", "cpus=1", "native-emmc-root=1", "offline-legacy-register=1", "offline-legacy-gop=1", "launchd_unsecure_cache=1", "ignition_level=1", "wdt=-1"]
+trust_cache_sha256 = [
+  "63e01c03b31e1532a5581a24865490673f0b5c297b0199fe0095637c6100ef4b",
+  "9cc478fe3525e2683b5b9ea1eea0851eaebebdab21d206556233400e59d2e361",
+]
+
+[payload.adt]
+tool = "scripts/make-pd2166-adt.py"
+owned_memory_size = "0xC0000000"
+owned_memory_excluded_ranges = 64
+cpu_regs = "0,0x100,0x200,0x300,0x400,0x500,0x600,0x700"
+psci_method = "smc"
+packed_data_ramdisk = true
+ipad_identity = false
+iphone_identity = true
+chip_id = "0x8015"
+root_match_volume_uuid = "DADD93F8-DBBF-4B17-A1DF-0F11E64172F7"

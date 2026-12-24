@@ -7,10 +7,14 @@ on:
         description: "Pinned Dracen-W/UniXNU-merlinx commit SHA"
         required: false
         default: "e43a553ffbc20c75cd30b80fd6490bde6bdac80d"
-      xcode:
-        description: "Xcode version on macos-26 (/Applications/Xcode_<version>.app)"
+      runner:
+        description: "GitHub macOS runner (macos-15 avoids macos-26 queue congestion)"
         required: false
-        default: "26.6"
+        default: "macos-15"
+      xcode:
+        description: "Xcode version (empty = auto-pick latest installed)"
+        required: false
+        default: ""
       include_mt6768_stubs:
         description: "Use minimal PD2166 archive set (no MaliG52 / no FocalTech / no mt6768-power)"
         type: boolean
@@ -35,13 +39,29 @@ defaults:
 jobs:
   build-xnu:
     name: Build open-source XNU 8796.141.3 (iOS 16.7.16 / 20H392)
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 180
     env:
-      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
       UNIXNU_DEVICE: ${{ github.workspace }}/device
       UNIXNU_DW_OS_CONFIG: configs/pd2166-iOS16.7.config
     steps:
+      - name: Select Xcode toolchain
+        env:
+          REQ_XCODE: ${{ inputs.xcode }}
+        run: |
+          set -euo pipefail
+          ls -d /Applications/Xcode*.app
+          if [ -n "$REQ_XCODE" ] && [ -d "/Applications/Xcode_${REQ_XCODE}.app/Contents/Developer" ]; then
+            DEV="/Applications/Xcode_${REQ_XCODE}.app/Contents/Developer"
+          else
+            APP="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+            [ -n "$APP" ] || APP="/Applications/Xcode.app"
+            DEV="$APP/Contents/Developer"
+          fi
+          echo "Selected DEVELOPER_DIR=$DEV"
+          echo "DEVELOPER_DIR=$DEV" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$DEV" xcodebuild -version
+
       - name: Check out pd2166-mac-builder
         uses: actions/checkout@v4
         with:

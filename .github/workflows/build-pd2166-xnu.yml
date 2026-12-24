@@ -89,13 +89,13 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf device
-          mkdir -p device/configs device/dts device/scripts device/patches
+          mkdir -p device/configs device/dts device/scripts device/patches device/drivers
           cp builder/device/board.toml device/board.toml
           cp builder/device/configs/* device/configs/
           cp builder/device/scripts/* device/scripts/
           cp unixnu/feeds.toml device/feeds.toml
           cp unixnu/unixnu.lock device/unixnu.lock
-          cp -r unixnu/drivers/MerlinxStubs device/drivers-stubs || true
+          cp -r unixnu/drivers/MerlinxStubs device/drivers/MerlinxStubs
           cp -r unixnu/patches/xnu device/patches/xnu
           # Keep minimal non-USB patch series if merlinx USB patches fail or keep full series matched to framework
           cp -r unixnu/dts device/dts-ref || true

@@ -143,10 +143,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           FTS_FIRMWARE_BIN: ${{ runner.temp }}/dummy_fts_fw.bin
+          CCC_OVERRIDE_OPTIONS: "# +-Wno-unknown-warning-option"
         run: |
           set -euo pipefail
           # PD2166 does not use FocalTech FT8719; supply a 16-byte zero placeholder for archive-20 link only
           python3 -c 'import os, pathlib; pathlib.Path(os.environ["FTS_FIRMWARE_BIN"]).write_bytes(bytes(16))'
+          # macos-15 Xcode clang does not recognize Xcode 26's -Wno-unnecessary-virtual-specifier
+          python3 - <<'PY'
+          import pathlib
+          for p in pathlib.Path('scripts').glob('*.py'):
+              t = p.read_text(errors='ignore')
+              if '-Wno-unnecessary-virtual-specifier' in t:
+                  p.write_text(t.replace("'-Wno-unnecessary-virtual-specifier', ", '').replace('"-Wno-unnecessary-virtual-specifier", ', '').replace('-Wno-unnecessary-virtual-specifier', ''))
+                  print('stripped -Wno-unnecessary-virtual-specifier from', p)
+          PY
           ./unixnu build kernel --skip-prelink 2>&1 | tee "$RUNNER_TEMP/pd2166-kernel-build.log"
 
       - name: Build PD2166 Apple-format ADT and package artifacts

@@ -117,27 +117,31 @@ jobs:
           cp unixnu/feeds.toml device/feeds.toml
           cp unixnu/unixnu.lock device/unixnu.lock
           cp -r unixnu/drivers/MerlinxStubs device/drivers/MerlinxStubs
-          cat >> device/drivers/MerlinxStubs/MerlinxStubs.c <<'STUBEOF'
-
-/* PD2166 safe no-op stubs (avoid touching MT6768 DVFS / MT6358 PMIC registers) */
-int merlinx_dvfs_current_qos_tier(void) { return 0; }
-void merlinx_dvfs_notify_display_ready(void) {}
-void merlinx_dvfs_notify_input_boost(void) {}
-void merlinx_dvfs_start(volatile unsigned char *apmixed, volatile unsigned char *pwrap) {
-  (void)apmixed; (void)pwrap;
-}
-int mt6358_auxadc_read_mv(const void *ops, unsigned int ch, unsigned int *out_mv, void *raw) {
-  (void)ops; (void)ch; (void)raw;
-  if (out_mv) *out_mv = 0;
-  return 0;
-}
-int mt6358_ntc_ncp03wf104_mcelsius(unsigned int vtemp_mv, unsigned int pullup_mv, unsigned int pullup_ohm, int *out_mc) {
-  (void)vtemp_mv; (void)pullup_mv; (void)pullup_ohm;
-  if (out_mc) *out_mc = 25000;
-  return 0;
-}
-STUBEOF
-          cp device/drivers/MerlinxStubs/MerlinxStubs.c unixnu/drivers/MerlinxStubs/MerlinxStubs.c
+          python3 - <<'PY'
+          import pathlib
+          stub = """
+          /* PD2166 safe no-op stubs (avoid touching MT6768 DVFS / MT6358 PMIC registers) */
+          int merlinx_dvfs_current_qos_tier(void) { return 0; }
+          void merlinx_dvfs_notify_display_ready(void) {}
+          void merlinx_dvfs_notify_input_boost(void) {}
+          void merlinx_dvfs_start(volatile unsigned char *apmixed, volatile unsigned char *pwrap) {
+            (void)apmixed; (void)pwrap;
+          }
+          int mt6358_auxadc_read_mv(const void *ops, unsigned int ch, unsigned int *out_mv, void *raw) {
+            (void)ops; (void)ch; (void)raw;
+            if (out_mv) *out_mv = 0;
+            return 0;
+          }
+          int mt6358_ntc_ncp03wf104_mcelsius(unsigned int vtemp_mv, unsigned int pullup_mv, unsigned int pullup_ohm, int *out_mc) {
+            (void)vtemp_mv; (void)pullup_mv; (void)pullup_ohm;
+            if (out_mc) *out_mc = 25000;
+            return 0;
+          }
+          """
+          for rel in ("device/drivers/MerlinxStubs/MerlinxStubs.c", "unixnu/drivers/MerlinxStubs/MerlinxStubs.c"):
+              p = pathlib.Path(rel)
+              p.write_text(p.read_text() + stub)
+          PY
           cp -r unixnu/package device/package
           cp -r unixnu/patches/xnu device/patches/xnu
           # Keep minimal non-USB patch series if merlinx USB patches fail or keep full series matched to framework

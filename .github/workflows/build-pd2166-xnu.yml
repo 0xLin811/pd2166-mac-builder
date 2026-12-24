@@ -1,0 +1,169 @@
+name: Build PD2166 XNU 8796.141.3 (macos-26)
+
+on:
+  workflow_dispatch:
+    inputs:
+      unixnu_ref:
+        description: "Pinned Dracen-W/UniXNU-merlinx commit SHA"
+        required: false
+        default: "e43a553ffbc20c75cd30b80fd6490bde6bdac80d"
+      xcode:
+        description: "Xcode version on macos-26 (/Applications/Xcode_<version>.app)"
+        required: false
+        default: "26.6"
+      include_mt6768_stubs:
+        description: "Use minimal PD2166 archive set (no MaliG52 / no FocalTech / no mt6768-power)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-pd2166-xnu-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ENV_HINTS: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-xnu:
+    name: Build open-source XNU 8796.141.3 (iOS 16.7.16 / 20H392)
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
+      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      UNIXNU_DW_OS_CONFIG: configs/pd2166-iOS16.7.config
+    steps:
+      - name: Check out pd2166-mac-builder
+        uses: actions/checkout@v4
+        with:
+          path: builder
+
+      - name: Check out UniXNU-merlinx framework (for ios-16.7.16-20H392 profile & scripts)
+        uses: actions/checkout@v4
+        with:
+          repository: Dracen-W/UniXNU-merlinx
+          ref: ${{ inputs.unixnu_ref || 'e43a553ffbc20c75cd30b80fd6490bde6bdac80d' }}
+          path: unixnu
+          persist-credentials: false
+
+      - name: Initialize open-source driver submodules
+        run: |
+          set -euo pipefail
+          git -C unixnu submodule update --init --depth 1 \
+            drivers/ArmCpu \
+            drivers/ArmDTPlatform \
+            drivers/SoftwareAES \
+            drivers/AppleKeyStoreState \
+            drivers/NativeEmmc \
+            drivers/RamBlock \
+            drivers/GopFramebuffer \
+            kits/XnuPrelink
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install host tools
+        run: |
+          set -euo pipefail
+          brew install llvm lld mtools dtc
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --find mig
+          "$(brew --prefix llvm)/bin/clang" --version | head -n 1
+
+      - name: Assemble clean PD2166 device overlay
+        run: |
+          set -euo pipefail
+          rm -rf device
+          mkdir -p device/configs device/dts device/scripts device/patches
+          cp builder/device/board.toml device/board.toml
+          cp builder/device/configs/* device/configs/
+          cp builder/device/scripts/* device/scripts/
+          cp unixnu/feeds.toml device/feeds.toml
+          cp unixnu/unixnu.lock device/unixnu.lock
+          cp -r unixnu/drivers/MerlinxStubs device/drivers-stubs || true
+          cp -r unixnu/patches/xnu device/patches/xnu
+          # Keep minimal non-USB patch series if merlinx USB patches fail or keep full series matched to framework
+          cp -r unixnu/dts device/dts-ref || true
+          touch device/dts/pd2166.dts
+          ls -la device device/configs device/scripts
+
+      - name: Select pd2166_defconfig
+        working-directory: unixnu
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, 'scripts')
+          from unixnu.cli import parser, cmd_defconfig
+          from unixnu.config import Context
+          ctx = Context(parser().parse_args(['defconfig', 'pd2166_defconfig']))
+          cmd_defconfig(ctx)
+          print('Selected board:', ctx.board['board']['name'], 'os:', ctx.board['board']['os_profile'])
+          PY
+
+      - name: Build open-source XNU kernel (--skip-prelink, no Apple IPSW)
+        working-directory: unixnu
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ./unixnu build kernel --skip-prelink 2>&1 | tee "$RUNNER_TEMP/pd2166-kernel-build.log"
+
+      - name: Build PD2166 Apple-format ADT and package artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          KERNEL="unixnu/out/pd2166/kernel/kernel.macho"
+          test -f "$KERNEL" || KERNEL="$(find unixnu/out -name 'kernel.macho' | head -n 1)"
+          test -f "$KERNEL"
+          cp "$KERNEL" dist/kernel.macho
+          UNSTRIPPED="$(find unixnu/out -name 'mach.development.bcm2837.unstripped' | head -n 1 || true)"
+          if [ -n "$UNSTRIPPED" ]; then
+            cp "$UNSTRIPPED" dist/mach.development.bcm2837.unstripped
+          fi
+          python3 device/scripts/make-pd2166-adt.py \
+            --dram-size 0x100000000 \
+            --owned-memory-size 0xC0000000 \
+            --owned-memory-excluded-ranges 64 \
+            --cpu-regs 0,0x100,0x200,0x300,0x400,0x500,0x600,0x700 \
+            --psci-method smc \
+            --packed-data-ramdisk \
+            --iphone-identity \
+            --chip-id 0x8015 \
+            --unique-chip-id 0x0001020304050607 \
+            --root-match-volume-uuid DADD93F8-DBBF-4B17-A1DF-0F11E64172F7 \
+            --output dist/pd2166.adt
+          cp "$RUNNER_TEMP/pd2166-kernel-build.log" dist/
+          (cd dist && sha256sum kernel.macho pd2166.adt > SHA256SUMS && cat SHA256SUMS)
+          ls -lh dist/
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd2166-xnu-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/pd2166-kernel-build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload open-source XNU kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pd2166-xnu-8796-${{ github.run_id }}
+          path: dist/
+          retention-days: 14
